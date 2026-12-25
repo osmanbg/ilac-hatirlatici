@@ -146,7 +146,7 @@ public class MainActivity extends Activity {
         Button b=new Button(this); b.setText(s); b.setTextSize(18); b.setAllCaps(false); b.setTextColor(Color.WHITE); b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(color)); return b;
     }
     private LinearLayout.LayoutParams params(int width,int height,int top,int bottom){
-        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(width==0?WRAP_CONTENT:width,height);
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(width==0?WRAP:width,height);
         p.topMargin=top; p.bottomMargin=bottom; return p;
     }
     private static final int MATCH=LinearLayout.LayoutParams.MATCH_PARENT, WRAP=LinearLayout.LayoutParams.WRAP_CONTENT;
