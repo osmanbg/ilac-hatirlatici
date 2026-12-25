@@ -26,6 +26,24 @@ import java.util.Locale;
 public class AlarmReceiver extends BroadcastReceiver {
     private static final String PREF = "ilac_hatirlatici";
     private static final String CHANNEL = "ilac_hatirlatma_sesli";
+        public static void createChannel(Context context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationManager nm =
+                    (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            Uri sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+            AudioAttributes attrs = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build();
+            NotificationChannel ch = new NotificationChannel(
+                    CHANNEL, "İlaç hatırlatmaları", NotificationManager.IMPORTANCE_HIGH);
+            ch.setSound(sound, attrs);
+            ch.enableVibration(true);
+            ch.setVibrationPattern(new long[]{0, 400, 200, 400});
+            nm.createNotificationChannel(ch);
+        }
+    }
 
     @Override
     public void onReceive(Context context, Intent intent) {
