@@ -1,7 +1,6 @@
 package com.ornek.ilachatirlatici;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.AlarmManager;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -16,8 +15,8 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
-import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -56,6 +55,7 @@ public class MainActivity extends Activity {
     private SharedPreferences prefs;
     private LinearLayout root, bottomNav;
     private String tab = "today", filter = "week";
+    private String expandedId = null;
     private final List<Medicine> meds = new ArrayList<>();
 
     private static class Medicine {
@@ -70,13 +70,14 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle b){
         super.onCreate(b);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         prefs = getSharedPreferences(PREF, MODE_PRIVATE);
         createChannel(); loadMeds(); askNotifPermission(); scheduleAll();
         showToday();
     }
     @Override protected void onResume(){
         super.onResume();
-        if(prefs!=null && root!=null){ loadMeds(); render(); }
+        if(prefs!=null && root!=null && !"add".equals(tab)){ loadMeds(); render(); }
     }
 
     // ---------- VERİ ----------
@@ -179,20 +180,17 @@ public class MainActivity extends Activity {
         streak.setPadding(dp(10),dp(18),dp(10),dp(18));
         root.addView(streak,params(MATCH,WRAP,0,0,0,18));
 
-        root.addView(text("Bugünkü ilaçlarım",22,true,DARK),params(WRAP,WRAP,0,0,0,12));
+        root.addView(text("İlaçlarım",22,true,DARK),params(WRAP,WRAP,0,0,0,12));
 
-        int weekday=Calendar.getInstance().get(Calendar.DAY_OF_WEEK);
-        int total=0;
-        for(Medicine m:meds){
-            if(!scheduled(m,weekday)) continue;
-            for(DoseTime t:m.times){ total++; doseCard(m,t,todayKey()); }
-        }
-        if(total==0){
-            TextView empty=text(meds.isEmpty()?"Henüz ilaç eklenmedi.":"Bugün için planlanmış ilaç yok.",18,false,GRAY);
+        if(meds.isEmpty()){
+            TextView empty=text("Henüz ilaç eklenmedi.",18,false,GRAY);
             empty.setGravity(Gravity.CENTER);
             empty.setPadding(dp(12),dp(30),dp(12),dp(30));
             root.addView(empty,params(MATCH,WRAP,0,0,0,10));
         }
+
+        int weekday=Calendar.getInstance().get(Calendar.DAY_OF_WEEK);
+        for(Medicine m:meds) medicineTab(m,weekday);
 
         TextView note=text("Doktorunuzun önerdiği ilaç kullanım programına uyunuz. Bu uygulama tıbbi tavsiye veya doz önerisi vermez.",11,false,GRAY);
         note.setGravity(Gravity.CENTER);
@@ -201,8 +199,36 @@ public class MainActivity extends Activity {
 
         Button add=button("+ İlaç Ekle",GREEN,Color.WHITE,24);
         root.addView(add,params(MATCH,66,0,12,0,12));
-        add.setOnClickListener(v->showAddDialog());
+        add.setOnClickListener(v->showAddPage());
         bottomMenu();
+    }
+
+    private void medicineTab(Medicine m,int weekday){
+        boolean open=m.id.equals(expandedId);
+        StringBuilder times=new StringBuilder();
+        for(DoseTime t:m.times){
+            if(times.length()>0) times.append("  •  ");
+            times.append(fmt(t.hour,t.minute));
+        }
+        Button head=button((open?"▼  ":"▶  ")+m.name+"\n"+times, open?GREEN:LGRAY,
+                open?Color.WHITE:DARK, 22);
+        head.setGravity(Gravity.CENTER);
+        root.addView(head,params(MATCH,84,0,0,0,10));
+        head.setOnClickListener(v->{
+            expandedId = open ? null : m.id;
+            showToday();
+        });
+
+        if(!open) return;
+
+        if(!scheduled(m,weekday)){
+            TextView none=text("Bu ilaç bugün planlı değil.",16,false,GRAY);
+            none.setGravity(Gravity.CENTER);
+            none.setPadding(dp(10),dp(14),dp(10),dp(14));
+            root.addView(none,params(MATCH,WRAP,8,0,8,12));
+            return;
+        }
+        for(DoseTime t:m.times) doseCard(m,t,todayKey());
     }
 
     private boolean scheduled(Medicine m,int weekday){
@@ -215,10 +241,10 @@ public class MainActivity extends Activity {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(14),dp(14),dp(14),dp(14));
         card.setBackground(round("taken".equals(s)?LGREEN:"forgotten".equals(s)?LRED:LGRAY,14));
-        root.addView(card,params(MATCH,WRAP,0,0,0,12));
+        root.addView(card,params(MATCH,WRAP,8,0,8,12));
 
-        card.addView(text(m.name,21,true,DARK));
-        card.addView(text(fmt(t.hour,t.minute)+"  •  "+m.amount,17,false,GRAY),params(WRAP,WRAP,0,4,0,10));
+        card.addView(text(fmt(t.hour,t.minute)+"  •  "+m.amount,19,true,DARK),
+                params(WRAP,WRAP,0,0,0,10));
         if("taken".equals(s)) card.addView(text("✓ İlaç alındı",16,true,GREEN),params(WRAP,WRAP,0,0,0,8));
         if("forgotten".equals(s)) card.addView(text("✕ Alınmadı olarak işaretlendi",16,true,RED),params(WRAP,WRAP,0,0,0,8));
 
@@ -234,11 +260,21 @@ public class MainActivity extends Activity {
         no.setOnClickListener(v->setStatus(date,m.id,t.id,"forgotten"));
     }
 
-    // ---------- İLAÇ EKLE ----------
-    private void showAddDialog(){
+    // ---------- İLAÇ EKLE (TAM SAYFA) ----------
+    private void showAddPage(){
+        tab="add";
+        LinearLayout outer=new LinearLayout(this);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setBackgroundColor(Color.WHITE);
+
+        ScrollView sv=new ScrollView(this);
         LinearLayout form=new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
-        form.setPadding(dp(20),dp(8),dp(20),dp(8));
+        form.setPadding(dp(20),dp(18),dp(20),dp(18));
+        sv.addView(form,new ScrollView.LayoutParams(MATCH,WRAP));
+        outer.addView(sv,new LinearLayout.LayoutParams(MATCH,0,1));
+
+        form.addView(text("Yeni ilaç ekle",26,true,DARK),params(MATCH,WRAP,0,0,0,16));
 
         EditText name=new EditText(this);
         name.setHint("İlaç adı"); name.setTextSize(18); name.setSingleLine(true);
@@ -289,28 +325,36 @@ public class MainActivity extends Activity {
             for(CheckBox c:checks) c.setEnabled(!checked);
         });
 
-        ScrollView sv=new ScrollView(this);
-        sv.addView(form);
+        LinearLayout bar=new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setPadding(dp(12),dp(8),dp(12),dp(8));
+        bar.setBackgroundColor(Color.WHITE);
+        Button cancel=button("İptal",LGRAY,DARK,18);
+        Button save=button("Kaydet",GREEN,Color.WHITE,20);
+        LinearLayout.LayoutParams pc=new LinearLayout.LayoutParams(0,dp(64),1); pc.rightMargin=dp(5);
+        LinearLayout.LayoutParams ps=new LinearLayout.LayoutParams(0,dp(64),2); ps.leftMargin=dp(5);
+        bar.addView(cancel,pc); bar.addView(save,ps);
+        outer.addView(bar,new LinearLayout.LayoutParams(MATCH,dp(80)));
+        setContentView(outer);
 
-        new AlertDialog.Builder(this)
-            .setTitle("Yeni ilaç ekle").setView(sv)
-            .setNegativeButton("İptal",null)
-            .setPositiveButton("Kaydet",(d,w)->{
-                String n=name.getText().toString().trim();
-                String a=amount.getText().toString().trim();
-                if(n.isEmpty()){ toast("İlaç adını yazmalısın."); return; }
-                if(a.isEmpty()){ toast("Miktar bilgisini yazmalısın."); return; }
-                if(selected.isEmpty()){ toast("En az bir ilaç saati seçmelisin."); return; }
-                Medicine m=new Medicine();
-                m.id=UUID.randomUUID().toString(); m.name=n; m.amount=a;
-                m.everyDay=every.isChecked();
-                for(int i=0;i<7;i++) if(checks[i].isChecked()) m.days.add(days[i]);
-                if(!m.everyDay && m.days.isEmpty()){ toast("En az bir gün seçmelisin."); return; }
-                m.times.addAll(selected);
-                meds.add(m); saveMeds();
-                for(DoseTime t:m.times) schedule(m,t);
-                showToday(); toast("İlaç kaydedildi.");
-            }).show();
+        cancel.setOnClickListener(v->showToday());
+        save.setOnClickListener(v->{
+            String n=name.getText().toString().trim();
+            String a=amount.getText().toString().trim();
+            if(n.isEmpty()){ toast("İlaç adını yazmalısın."); return; }
+            if(a.isEmpty()){ toast("Miktar bilgisini yazmalısın."); return; }
+            if(selected.isEmpty()){ toast("En az bir ilaç saati seçmelisin."); return; }
+            Medicine m=new Medicine();
+            m.id=UUID.randomUUID().toString(); m.name=n; m.amount=a;
+            m.everyDay=every.isChecked();
+            for(int i=0;i<7;i++) if(checks[i].isChecked()) m.days.add(days[i]);
+            if(!m.everyDay && m.days.isEmpty()){ toast("En az bir gün seçmelisin."); return; }
+            m.times.addAll(selected);
+            meds.add(m); saveMeds();
+            for(DoseTime t:m.times) schedule(m,t);
+            expandedId=m.id;
+            showToday(); toast("İlaç kaydedildi.");
+        });
     }
 
     private void preset(LinearLayout box,List<DoseTime> selected,String label,int hour,int minute){
@@ -323,7 +367,6 @@ public class MainActivity extends Activity {
         row.addView(cb,new LinearLayout.LayoutParams(0,MATCH,1));
         Button tb=button(fmt(hour,minute),BLUE,Color.WHITE,16);
         row.addView(tb,new LinearLayout.LayoutParams(dp(115),dp(52)));
-
         final int[] curHour={hour}, curMin={minute};
         final DoseTime[] current={null};
         cb.setOnCheckedChangeListener((b,checked)->{
@@ -376,7 +419,6 @@ public class MainActivity extends Activity {
     private void showHistory(){
         tab="history"; baseLayout();
         root.addView(text("İlaç Geçmişim",27,true,DARK),params(MATCH,WRAP,0,0,0,16));
-
         LinearLayout filters=new LinearLayout(this);
         filters.setOrientation(LinearLayout.HORIZONTAL);
         root.addView(filters,params(MATCH,58,0,0,0,16));
@@ -462,7 +504,6 @@ public class MainActivity extends Activity {
         for(DoseTime t:m.times) if(t.id.equals(id)) return t;
         return null;
     }
-
     private int streak(){
         if(meds.isEmpty()) return 0;
         Calendar c=Calendar.getInstance(); int count=0;
