@@ -8,6 +8,7 @@ import android.view.*;
 import android.widget.*;
 import java.util.*;
 import java.text.SimpleDateFormat;
+import android.content.pm.PackageManager;
 
 public class MainActivity extends Activity {
     private LinearLayout root, list;
