@@ -6,7 +6,21 @@
     <path
         android:fillColor="#16805B"
         android:pathData="M0,0h108v108h-108z"/>
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="-45">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M54,40 L38,40 A14,14 0 0,0 38,68 L54,68 Z"/>
+        <path
+            android:fillColor="#FFC93C"
+            android:pathData="M54,40 L70,40 A14,14 0 0,1 70,68 L54,68 Z"/>
+    </group>
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M44,24h20v20h20v20h-20v20h-20v-20h-20v-20h20z"/>
+        android:pathData="M82,76 m-7,0 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0"/>
+    <path
+        android:fillColor="#BFE8D5"
+        android:pathData="M26,30 m-5,0 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0"/>
 </vector>
