@@ -2,6 +2,7 @@ package com.ornek.ilachatirlatici;
 
 import android.app.Activity;
 import android.app.AlarmManager;
+import android.app.AlertDialog;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
@@ -67,6 +68,9 @@ public class MainActivity extends Activity {
     private static class DoseTime { String id; int hour, minute; }
 
     private int dp(float v){ return (int)(v*getResources().getDisplayMetrics().density+0.5f); }
+    private DoseTime copyTime(DoseTime t){
+        DoseTime c=new DoseTime(); c.id=t.id; c.hour=t.hour; c.minute=t.minute; return c;
+    }
 
     @Override protected void onCreate(Bundle b){
         super.onCreate(b);
@@ -199,7 +203,7 @@ public class MainActivity extends Activity {
 
         Button add=button("+ İlaç Ekle",GREEN,Color.WHITE,24);
         root.addView(add,params(MATCH,66,0,12,0,12));
-        add.setOnClickListener(v->showAddPage());
+        add.setOnClickListener(v->showAddPage(null));
         bottomMenu();
     }
 
@@ -226,9 +230,29 @@ public class MainActivity extends Activity {
             none.setGravity(Gravity.CENTER);
             none.setPadding(dp(10),dp(14),dp(10),dp(14));
             root.addView(none,params(MATCH,WRAP,8,0,8,12));
-            return;
+        }else{
+            for(DoseTime t:m.times) doseCard(m,t,todayKey());
         }
-        for(DoseTime t:m.times) doseCard(m,t,todayKey());
+
+        LinearLayout row=new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        root.addView(row,params(MATCH,56,8,2,8,14));
+        Button edit=button("✏️ Düzenle",BLUE,Color.WHITE,17);
+        Button del=button("🗑 Sil",RED,Color.WHITE,17);
+        LinearLayout.LayoutParams p1=new LinearLayout.LayoutParams(0,dp(56),1); p1.rightMargin=dp(5);
+        LinearLayout.LayoutParams p2=new LinearLayout.LayoutParams(0,dp(56),1); p2.leftMargin=dp(5);
+        row.addView(edit,p1); row.addView(del,p2);
+        edit.setOnClickListener(v->showAddPage(m));
+        del.setOnClickListener(v->new AlertDialog.Builder(this)
+            .setTitle(m.name+" silinsin mi?")
+            .setMessage("Bu ilaç ve hatırlatmaları silinecek. Geçmiş kayıtların kalacak.")
+            .setNegativeButton("Vazgeç",null)
+            .setPositiveButton("Sil",(d,w)->{
+                for(DoseTime t:m.times) cancelAlarm(m,t);
+                meds.remove(m); saveMeds();
+                expandedId=null; showToday();
+                toast(m.name+" silindi.");
+            }).show());
     }
 
     private boolean scheduled(Medicine m,int weekday){
@@ -260,8 +284,8 @@ public class MainActivity extends Activity {
         no.setOnClickListener(v->setStatus(date,m.id,t.id,"forgotten"));
     }
 
-    // ---------- İLAÇ EKLE (TAM SAYFA) ----------
-    private void showAddPage(){
+    // ---------- İLAÇ EKLE / DÜZENLE ----------
+    private void showAddPage(Medicine editing){
         tab="add";
         LinearLayout outer=new LinearLayout(this);
         outer.setOrientation(LinearLayout.VERTICAL);
@@ -274,14 +298,17 @@ public class MainActivity extends Activity {
         sv.addView(form,new ScrollView.LayoutParams(MATCH,WRAP));
         outer.addView(sv,new LinearLayout.LayoutParams(MATCH,0,1));
 
-        form.addView(text("Yeni ilaç ekle",26,true,DARK),params(MATCH,WRAP,0,0,0,16));
+        form.addView(text(editing==null?"Yeni ilaç ekle":"İlacı düzenle",26,true,DARK),
+                params(MATCH,WRAP,0,0,0,16));
 
         EditText name=new EditText(this);
         name.setHint("İlaç adı"); name.setTextSize(18); name.setSingleLine(true);
+        if(editing!=null) name.setText(editing.name);
         form.addView(name,new LinearLayout.LayoutParams(MATCH,dp(60)));
 
         EditText amount=new EditText(this);
-        amount.setHint("Miktar (Örn. 1 tablet)"); amount.setText("1 tablet");
+        amount.setHint("Miktar (Örn. 1 tablet)");
+        amount.setText(editing!=null?editing.amount:"1 tablet");
         amount.setTextSize(18); amount.setSingleLine(true);
         form.addView(amount,new LinearLayout.LayoutParams(MATCH,dp(60)));
 
@@ -290,10 +317,24 @@ public class MainActivity extends Activity {
         LinearLayout timesBox=new LinearLayout(this);
         timesBox.setOrientation(LinearLayout.VERTICAL);
         form.addView(timesBox);
-        preset(timesBox,selected,"Sabah",8,0);
-        preset(timesBox,selected,"Öğle",13,0);
-        preset(timesBox,selected,"Akşam",19,0);
-        preset(timesBox,selected,"Gece",23,0);
+
+        String[] labels={"Sabah","Öğle","Akşam","Gece"};
+        int[] presetHours={8,13,19,23};
+        List<DoseTime> leftover=new ArrayList<>();
+        if(editing!=null) for(DoseTime t:editing.times) leftover.add(copyTime(t));
+
+        for(int i=0;i<4;i++){
+            DoseTime found=null;
+            for(DoseTime t:leftover){
+                if(t.hour==presetHours[i] && t.minute==0){ found=t; break; }
+            }
+            if(found!=null) leftover.remove(found);
+            preset(timesBox,selected,labels[i],presetHours[i],0,found);
+        }
+        for(DoseTime t:leftover){
+            selected.add(t);
+            customRow(timesBox,selected,t);
+        }
 
         Button another=button("+ Başka saat ekle",BLUE,Color.WHITE,17);
         form.addView(another,params(MATCH,56,0,8,0,8));
@@ -308,7 +349,8 @@ public class MainActivity extends Activity {
 
         form.addView(text("Tekrar günleri",19,true,DARK),params(MATCH,WRAP,0,12,0,8));
         CheckBox every=new CheckBox(this);
-        every.setText("Her gün"); every.setTextSize(17); every.setChecked(true);
+        every.setText("Her gün"); every.setTextSize(17);
+        every.setChecked(editing==null || editing.everyDay);
         form.addView(every);
 
         String[] names={"Pazartesi","Salı","Çarşamba","Perşembe","Cuma","Cumartesi","Pazar"};
@@ -318,7 +360,8 @@ public class MainActivity extends Activity {
         for(int i=0;i<7;i++){
             checks[i]=new CheckBox(this);
             checks[i].setText(names[i]); checks[i].setTextSize(16);
-            checks[i].setChecked(true); checks[i].setEnabled(false);
+            checks[i].setChecked(editing==null || editing.days.contains(days[i]));
+            checks[i].setEnabled(!every.isChecked());
             form.addView(checks[i]);
         }
         every.setOnCheckedChangeListener((b,checked)->{
@@ -330,7 +373,7 @@ public class MainActivity extends Activity {
         bar.setPadding(dp(12),dp(8),dp(12),dp(8));
         bar.setBackgroundColor(Color.WHITE);
         Button cancel=button("İptal",LGRAY,DARK,18);
-        Button save=button("Kaydet",GREEN,Color.WHITE,20);
+        Button save=button(editing==null?"Kaydet":"Güncelle",GREEN,Color.WHITE,20);
         LinearLayout.LayoutParams pc=new LinearLayout.LayoutParams(0,dp(64),1); pc.rightMargin=dp(5);
         LinearLayout.LayoutParams ps=new LinearLayout.LayoutParams(0,dp(64),2); ps.leftMargin=dp(5);
         bar.addView(cancel,pc); bar.addView(save,ps);
@@ -344,20 +387,34 @@ public class MainActivity extends Activity {
             if(n.isEmpty()){ toast("İlaç adını yazmalısın."); return; }
             if(a.isEmpty()){ toast("Miktar bilgisini yazmalısın."); return; }
             if(selected.isEmpty()){ toast("En az bir ilaç saati seçmelisin."); return; }
-            Medicine m=new Medicine();
-            m.id=UUID.randomUUID().toString(); m.name=n; m.amount=a;
+
+            List<Integer> chosenDays=new ArrayList<>();
+            for(int i=0;i<7;i++) if(checks[i].isChecked()) chosenDays.add(days[i]);
+            if(!every.isChecked() && chosenDays.isEmpty()){
+                toast("En az bir gün seçmelisin."); return;
+            }
+
+            Medicine m = editing!=null ? editing : new Medicine();
+            if(editing!=null){
+                for(DoseTime t:m.times) cancelAlarm(m,t);
+            }else{
+                m.id=UUID.randomUUID().toString();
+            }
+            m.name=n; m.amount=a;
             m.everyDay=every.isChecked();
-            for(int i=0;i<7;i++) if(checks[i].isChecked()) m.days.add(days[i]);
-            if(!m.everyDay && m.days.isEmpty()){ toast("En az bir gün seçmelisin."); return; }
-            m.times.addAll(selected);
-            meds.add(m); saveMeds();
+            m.days.clear(); m.days.addAll(chosenDays);
+            m.times.clear(); m.times.addAll(selected);
+            if(editing==null) meds.add(m);
+            saveMeds();
             for(DoseTime t:m.times) schedule(m,t);
             expandedId=m.id;
-            showToday(); toast("İlaç kaydedildi.");
+            showToday();
+            toast(editing==null?"İlaç kaydedildi.":"İlaç güncellendi.");
         });
     }
 
-    private void preset(LinearLayout box,List<DoseTime> selected,String label,int hour,int minute){
+    private void preset(LinearLayout box,List<DoseTime> selected,String label,
+                        int hour,int minute,DoseTime existing){
         LinearLayout row=new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -365,16 +422,24 @@ public class MainActivity extends Activity {
         CheckBox cb=new CheckBox(this);
         cb.setText(label); cb.setTextSize(17);
         row.addView(cb,new LinearLayout.LayoutParams(0,MATCH,1));
-        Button tb=button(fmt(hour,minute),BLUE,Color.WHITE,16);
+
+        final int[] curHour={existing!=null?existing.hour:hour};
+        final int[] curMin={existing!=null?existing.minute:minute};
+        final DoseTime[] current={existing};
+        if(existing!=null) selected.add(existing);
+
+        Button tb=button(fmt(curHour[0],curMin[0]),BLUE,Color.WHITE,16);
         row.addView(tb,new LinearLayout.LayoutParams(dp(115),dp(52)));
-        final int[] curHour={hour}, curMin={minute};
-        final DoseTime[] current={null};
+
+        cb.setChecked(existing!=null);
         cb.setOnCheckedChangeListener((b,checked)->{
             if(checked){
-                DoseTime dt=new DoseTime();
-                dt.id=UUID.randomUUID().toString();
-                dt.hour=curHour[0]; dt.minute=curMin[0];
-                current[0]=dt; selected.add(dt);
+                if(current[0]==null){
+                    DoseTime dt=new DoseTime();
+                    dt.id=UUID.randomUUID().toString();
+                    dt.hour=curHour[0]; dt.minute=curMin[0];
+                    current[0]=dt; selected.add(dt);
+                }
             }else if(current[0]!=null){
                 selected.remove(current[0]); current[0]=null;
             }
@@ -542,6 +607,21 @@ public class MainActivity extends Activity {
     private void scheduleAll(){
         for(Medicine m:meds) for(DoseTime t:m.times) schedule(m,t);
     }
+    private PendingIntent alarmIntent(Medicine m,DoseTime t,String date){
+        Intent intent=new Intent(this,AlarmReceiver.class);
+        intent.putExtra("medicineId",m.id);
+        intent.putExtra("timeId",t.id);
+        intent.putExtra("medicineName",m.name);
+        intent.putExtra("amount",m.amount);
+        if(date!=null) intent.putExtra("date",date);
+        int code=(m.id+"_"+t.id).hashCode()&0x7fffffff;
+        return PendingIntent.getBroadcast(this,code,intent,
+                PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+    }
+    private void cancelAlarm(Medicine m,DoseTime t){
+        AlarmManager am=(AlarmManager)getSystemService(ALARM_SERVICE);
+        if(am!=null) am.cancel(alarmIntent(m,t,null));
+    }
     private void schedule(Medicine m,DoseTime t){
         Calendar now=Calendar.getInstance();
         Calendar next=Calendar.getInstance();
@@ -553,15 +633,7 @@ public class MainActivity extends Activity {
             next.add(Calendar.DAY_OF_YEAR,1);
         }
         if(!found) return;
-        Intent intent=new Intent(this,AlarmReceiver.class);
-        intent.putExtra("medicineId",m.id);
-        intent.putExtra("timeId",t.id);
-        intent.putExtra("medicineName",m.name);
-        intent.putExtra("amount",m.amount);
-        intent.putExtra("date",dateKey(next));
-        int code=(m.id+"_"+t.id).hashCode()&0x7fffffff;
-        PendingIntent pi=PendingIntent.getBroadcast(this,code,intent,
-                PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent pi=alarmIntent(m,t,dateKey(next));
         AlarmManager am=(AlarmManager)getSystemService(ALARM_SERVICE);
         if(am==null) return;
         try{
